@@ -7,6 +7,8 @@
 #include <thread>
 #include <chrono>
 #include <algorithm>
+#include <string>
+#include <vector>
 #include "gui.h"
 #include <shlobj.h>
 #include <shobjidl.h>
@@ -459,34 +461,42 @@ bool installG4F(LauncherGUI* gui, bool silentMode) {
 
     gui->setProgress(65);
 
+    // Each choice lists what to try, best first. One extra that can't be
+    // built on this machine (no compiler, no Node.js) used to fail the whole
+    // install with nothing but "installation failed": now pip's output goes
+    // to the details log, and a smaller set of extras is tried next.
+    std::vector<std::string> targets;
     if (choice == IDYES) {
-        // Full installation
         gui->addLog("Installing g4f[all] (full installation)...");
         gui->addLog("This may take 5-10 minutes (~600MB)...");
-
-        gui->setProgress(70);
-        gui->setStatus("Installing g4f and dependencies...");
-
-        int result = silentSystem("python-embed\\python.exe -m pip install \"g4f[all]\" --prefer-binary --no-warn-script-location");
-
-        if (result != 0) {
-            gui->addLog("ERROR: g4f installation failed!");
-            return false;
-        }
+        targets = {"g4f[all]", "g4f[slim]", "g4f"};
     } else {
-        // Slim installation
         gui->addLog("Installing g4f[slim] (optimized installation)...");
         gui->addLog("This may take 1-2 minutes (reduced mb)...");
+        targets = {"g4f[slim]", "g4f"};
+    }
 
-        gui->setProgress(70);
-        gui->setStatus("Installing g4f and dependencies...");
+    gui->setProgress(70);
+    gui->setStatus("Installing g4f and dependencies...");
 
-        int result = silentSystem("python-embed\\python.exe -m pip install \"g4f[slim]\" --prefer-binary --no-warn-script-location");
-
-        if (result != 0) {
-            gui->addLog("ERROR: g4f installation failed!");
-            return false;
+    bool installed = false;
+    for (size_t i = 0; i < targets.size() && !installed; ++i) {
+        if (i > 0) {
+            gui->addLog("WARNING: " + targets[i - 1] + " could not be installed (pip's output is above).");
+            gui->addLog("Retrying with " + targets[i] + "...");
+            gui->setProgress(75 + static_cast<int>(i) * 5);
         }
+        std::string command = "python-embed\\python.exe -m pip install \"" + targets[i] +
+            "\" --prefer-binary --no-warn-script-location --disable-pip-version-check --progress-bar off";
+        installed = systemWithOutput(command, gui) == 0;
+        if (installed && i > 0) {
+            gui->addLog("Installed " + targets[i] + " instead of " + targets[0] + ": some optional features are missing.");
+        }
+    }
+
+    if (!installed) {
+        gui->addLog("ERROR: g4f installation failed! pip's output above says why.");
+        return false;
     }
 
     gui->setProgress(90);
